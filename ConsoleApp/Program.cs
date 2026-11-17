@@ -4,47 +4,64 @@
 
 namespace ConsoleApp
 {
+    /// <summary>Result of comparing one guess with the secret number.</summary>
+    internal enum GuessResult
+    {
+        TooLow,
+        TooHigh,
+        Correct
+    }
+
+    /// <summary>What we remember about one finished game.</summary>
+    internal record GameResult(bool Won, int Attempts);
+
     internal static class Program
     {
-        private readonly static Random rd = new();
+        // Game settings: change them here and the whole program follows.
+        private const int Min = 1;
+        private const int Max = 1000;
+        private const int MaxAttempts = 10;
+
+        private static readonly Random rd = new();
 
         internal static void Main()
         {
-            Console.WriteLine("Program startup");
+            List<GameResult> results = [];
 
-            const int min = 1;
-            const int max = 1000;
-
-            bool isRunning = true;
-            while (isRunning)
+            while (true)
             {
-                int randomNumber = GenerateRandomNumber(min, max);
-
-                // Create a menu for the user to choose an action
-                // available actions: start game, exit
-                Console.WriteLine("\n=== Menu ===");
-                Console.WriteLine("0. Quit");
-                Console.WriteLine("1. Start new game");
-                Console.WriteLine("2. Show statistics");
-                Console.WriteLine("3. Clear console");
-
+                ShowMenu();
                 int choice = ReadInt("Your choice: ", 0, 3);
-                isRunning = choice switch
-                {
-                    0 => false,
-                    1 => HandleNewGame(ref randomNumber),
-                    2 => HandleShowStatistics(),
-                    3 => HandleClearConsole(),
-                    _ => true
-                };
-            }
 
-            Console.WriteLine("Program termination");
+                switch (choice)
+                {
+                    case 0:
+                        Console.WriteLine("Program termination");
+                        return;
+                    case 1:
+                        int secret = GenerateRandomNumber(Min, Max);
+                        results.Add(PlayGame(secret));
+                        break;
+                    case 2:
+                        ShowStatistics(results);
+                        break;
+                    case 3:
+                        ClearConsole();
+                        break;
+                }
+            }
         }
 
-        internal static int GenerateRandomNumber(int min, int max)
+        // ---------- Menu and input ----------
+
+        internal static void ShowMenu()
         {
-            return rd.Next(min, max + 1);
+            Console.WriteLine();
+            Console.WriteLine("=== Menu ===");
+            Console.WriteLine("0. Quit");
+            Console.WriteLine("1. Start new game");
+            Console.WriteLine("2. Show statistics");
+            Console.WriteLine("3. Clear console");
         }
 
         internal static int ReadInt(string prompt, int min = int.MinValue, int max = int.MaxValue)
@@ -53,6 +70,14 @@ namespace ConsoleApp
             {
                 Console.Write(prompt);
                 string? input = Console.ReadLine();
+
+                if (input == null)
+                {
+                    // End of input (Ctrl+Z / Ctrl+D or end of a piped file): stop instead of looping forever.
+                    Console.WriteLine();
+                    Console.WriteLine("Input closed. Program termination");
+                    Environment.Exit(0);
+                }
 
                 if (int.TryParse(input, out int value) && value >= min && value <= max)
                 {
@@ -63,67 +88,104 @@ namespace ConsoleApp
             }
         }
 
-        internal static bool HandleNewGame(ref int randomNumber)
+        internal static void ClearConsole()
         {
-            Console.Clear();
+            // Console.Clear() throws an exception when output is redirected (e.g. to a file).
+            if (!Console.IsOutputRedirected)
+            {
+                Console.Clear();
+            }
+        }
+
+        // ---------- Game ----------
+
+        internal static int GenerateRandomNumber(int min, int max)
+        {
+            return rd.Next(min, max + 1);
+        }
+
+        internal static GuessResult CheckGuess(int guess, int secret)
+        {
+            if (guess < secret)
+            {
+                return GuessResult.TooLow;
+            }
+            if (guess > secret)
+            {
+                return GuessResult.TooHigh;
+            }
+            return GuessResult.Correct;
+        }
+
+        internal static GameResult PlayGame(int secret)
+        {
+            ClearConsole();
             Console.WriteLine("Starting a new game...");
-            Console.WriteLine("I guessed a number between 1 and 1000. Try to guess it!");
-            const int attempts = 10;
-            int usedAttempts = 0;
+            Console.WriteLine($"I guessed a number between {Min} and {Max}. Try to guess it!");
 
-            while (usedAttempts < attempts)
+            for (int attempt = 1; attempt <= MaxAttempts; attempt++)
             {
-                Console.WriteLine($"You have {attempts - usedAttempts} attempts left.");
-                int guess = ReadInt("Enter your guess: ", 1, 1000);
-                usedAttempts++;
+                Console.WriteLine($"You have {MaxAttempts - attempt + 1} attempts left.");
+                int guess = ReadInt("Enter your guess: ", Min, Max);
 
-                if (guess == randomNumber)
+                switch (CheckGuess(guess, secret))
                 {
-                    Console.WriteLine("Congratulations! You guessed the number.");
-                    break;
-                }
-                else if (guess < randomNumber)
-                {
-                    Console.WriteLine("Too low!");
-                }
-                else
-                {
-                    Console.WriteLine("Too high!");
+                    case GuessResult.TooLow:
+                        Console.WriteLine("Too low!");
+                        break;
+                    case GuessResult.TooHigh:
+                        Console.WriteLine("Too high!");
+                        break;
+                    case GuessResult.Correct:
+                        Console.WriteLine($"Congratulations! You guessed the number in {attempt} attempts.");
+                        return new GameResult(true, attempt);
                 }
             }
 
-            return true;
+            Console.WriteLine($"Out of attempts! The number was {secret}.");
+            return new GameResult(false, MaxAttempts);
         }
 
-        internal static bool HandleShowStatistics()
+        // ---------- Statistics ----------
+
+        internal static void ShowStatistics(List<GameResult> results)
         {
-            Console.WriteLine("Showing statistics...");
-            return true;
+            Console.WriteLine("\n=== Statistics ===");
+
+            if (results.Count == 0)
+            {
+                Console.WriteLine("No games played yet.");
+                return;
+            }
+
+            int wins = CountWins(results);
+            Console.WriteLine($"Games played: {results.Count}");
+            Console.WriteLine($"Games won:    {wins}");
+
+            if (wins > 0)
+            {
+                Console.WriteLine($"Average attempts to win: {AverageAttemptsToWin(results):F1}");
+                Console.WriteLine($"Best game: {BestAttempts(results)} attempts");
+            }
         }
 
-        internal static bool HandleClearConsole()
+        internal static int CountWins(List<GameResult> results) =>
+            results.Count(r => r.Won);
+
+        // Only won games count: a lost game is not "10 attempts to win".
+        internal static double AverageAttemptsToWin(List<GameResult> results)
         {
-            Console.Clear();
-            return true;
+            List<int> attempts = WinningAttempts(results);
+            return attempts.Count == 0 ? 0 : attempts.Average();
         }
 
-        internal static bool GuessNumber(int numberToGuess, int userGuess)
+        internal static int BestAttempts(List<GameResult> results)
         {
-            if (userGuess == numberToGuess)
-            {
-                Console.WriteLine("Congratulations! You guessed the number.");
-                return true;
-            }
-            else if (userGuess < numberToGuess)
-            {
-                Console.WriteLine("Too low!");
-                return false;
-            }
-            else
-            {
-                Console.WriteLine("Too high!");
-                return false;
-            }
+            List<int> attempts = WinningAttempts(results);
+            return attempts.Count == 0 ? 0 : attempts.Min();
         }
+
+        private static List<int> WinningAttempts(List<GameResult> results) =>
+            [.. results.Where(r => r.Won).Select(r => r.Attempts)];
     }
 }
